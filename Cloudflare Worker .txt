@@ -1,0 +1,165 @@
+用CF部署后端取行情数据
+按顺序配置三层防护：暗号 Header → CORS 锁域名 → 速率限制兜底。最终 Worker 代码会把三者串在一条请求处理链里。
+
+---
+
+🔑 第一步：生成暗号，设定白名单
+
+生成一个足够长的随机暗号。 在终端或浏览器控制台运行：
+
+```javascript
+crypto.randomUUID()
+```
+
+复制得到的字符串（形如 a1b2c3d4-...），这就是你的 PROXY_KEY，不要写进公开代码，只在部署时以环境变量形式存入 Worker。
+
+确定你的静态网页域名。 例如 https://mystock.pages.dev。如果本地开发时需要调试，可以临时把 http://localhost:端口 也加进去，上线后移除。
+
+---
+
+🧩 第二步：Worker 主代码（三层逻辑合并）
+
+在 Cloudflare Worker 编辑器中，用以下代码完全替换原有内容。代码中三处 TODO 需要你改成自己的值。
+
+```javascript
+export default {
+  async fetch(request, env) {
+    const ALLOWED_ORIGINS = [
+      "https://你的网页域名.com",        // TODO: 换成你的静态网页域名
+      // "http://localhost:8080",        // 本地调试时临时打开
+    ];
+
+    const PROXY_KEY = env.PROXY_KEY;     // TODO: 从环境变量读取，不在代码里写死
+    const origin = request.headers.get("Origin");
+
+    // ---------- 第一层：CORS 预检拦截 ----------
+    if (request.method === "OPTIONS") {
+      const headers = {};
+      if (origin && ALLOWED_ORIGINS.includes(origin)) {
+        headers["Access-Control-Allow-Origin"] = origin;
+        headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+        headers["Access-Control-Allow-Headers"] =
+          request.headers.get("Access-Control-Request-Headers") || "Content-Type, X-Proxy-Key";
+        headers["Access-Control-Max-Age"] = "86400";
+      }
+      return new Response(null, { status: 204, headers });
+    }
+
+    // ---------- 第二层：速率限制兜底 ----------
+    const ip = request.headers.get("cf-connecting-ip") || "unknown";
+    const { success } = await env.RATE_LIMITER.limit({ key: ip });
+    if (!success) {
+      return new Response("Too Many Requests", { status: 429 });
+    }
+
+    // ---------- 第三层：暗号 Header 校验 ----------
+    const psk = request.headers.get("X-Proxy-Key");
+    if (!PROXY_KEY || psk !== PROXY_KEY) {
+      return new Response("Forbidden", { status: 403 });
+    }
+
+    // ---------- 转发到 ashareapi ----------
+    const url = new URL(request.url);
+    const ashareUrl = `https://api.ashareapi.com${url.pathname}${url.search}`;
+
+    try {
+      const response = await fetch(ashareUrl, {
+        method: request.method,
+        headers: {
+          // 只透传必要头，避免把浏览器的无关头带过去
+          "Content-Type": request.headers.get("Content-Type") || "application/json",
+        },
+      });
+
+      const newResponse = new Response(response.body, response);
+
+      // 对合法来源补 CORS 响应头
+      if (origin && ALLOWED_ORIGINS.includes(origin)) {
+        newResponse.headers.set("Access-Control-Allow-Origin", origin);
+        newResponse.headers.set("Vary", "Origin");
+      }
+
+      return newResponse;
+    } catch (error) {
+      return new Response(JSON.stringify({ error: error.message }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  },
+};
+```
+
+顺序说明：CORS 预检最先处理（浏览器不带暗号，不能卡掉）；速率限制在暗号校验之前（防止有人拿到暗号后无限刷）；暗号校验最后执行。这样未授权的请求在到达 ashareapi 之前就被拦住了。
+
+---
+
+⚙️ 第三步：用 wrangler.toml 声明速率限制绑定
+
+如果你用 Wrangler CLI 部署，在项目根目录的 wrangler.toml 中加入：
+
+```toml
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+
+[ratelimits.simple]
+limit = 30
+period = 60
+```
+
+这表示每个 IP 每 60 秒最多 30 次请求。period 只允许 10 或 60（秒），limit 按你的实际用量调整——个人看盘 30 次/分钟已经很宽松了。这个绑定不额外收费，免费版即可用，你只消耗 Workers 的每日 10 万次请求额度。
+
+如果你完全在 Dashboard 网页编辑器里操作、不用 Wrangler，速率限制的 [[ratelimits]] 绑定目前需要通过 Wrangler 或 API 配置，网页编辑器无法直接声明。这种情况可以先用前两层，速率限制等以后换 Wrangler 部署时再加；或者接受“没有速率限制兜底”，暗号泄露的风险由 CORS + 暗号本身来挡。
+
+---
+
+🚀 第四步：设置环境变量并部署
+
+在 Worker 的 Settings → Variables and Secrets 中：
+
+1. 添加一个 Secret（不要用明文 Variable），名称填 PROXY_KEY，值粘贴第一步生成的随机串。
+2. 保存后重新部署。
+
+部署完成后，你的 Worker 地址形如 https://你的worker名.你的子域名.workers.dev。
+
+---
+
+🖥️ 第五步：前端调用（必须带暗号头）
+
+你的静态网页请求 Worker 时，必须带上 X-Proxy-Key，否则一律 403：
+
+```javascript
+const WORKER_URL = "https://你的worker地址.workers.dev";
+const PROXY_KEY = "你的随机暗号";   // 和 Worker 环境变量里的一致
+
+async function fetchQuote() {
+  const res = await fetch(`${WORKER_URL}/v1/quote?code=sh600667`, {
+    headers: { "X-Proxy-Key": PROXY_KEY },
+  });
+
+  if (!res.ok) {
+    console.error("请求失败:", res.status);
+    return;
+  }
+
+  const data = await res.json();
+  console.log(data);
+}
+
+fetchQuote();
+```
+
+⚠️ 暗号写在前端 JS 里，查看源码的人能看到。这正是为什么速率限制是必要的兜底——暗号泄露后，攻击者仍然受 IP 限速约束，无法把你的额度瞬间刷光。
+
+---
+
+✅ 验证三层是否生效
+
+测试 预期结果
+不带 X-Proxy-Key 直接访问 Worker URL 403 Forbidden
+从另一个域名（非白名单）用浏览器发起请求 CORS 拦截，控制台报跨域错误
+用正确暗号 + 白名单域名正常请求 200，返回行情数据
+同一 IP 1 分钟内发超过 30 次请求 后续请求返回 429
+
+前两项通过即说明暗号 + CORS 已生效；第三项确认转发链路通畅；第四项需要在 Wrangler 部署且速率限制绑定生效的前提下验证。三层叠起来，个人行情看板的入口防护就到位了。

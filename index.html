@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>五资产再平衡看板</title>
+<title>多组合再平衡看板</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
@@ -11,11 +11,13 @@
     margin: 0; padding: 12px; background: #f0f2f5; color: #1a1a1a; font-size: 14px;
     max-width: 900px; margin: 0 auto;
   }
+  .hidden { display: none !important; }
   .card {
     background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px;
     box-shadow: 0 1px 4px rgba(0,0,0,0.06);
   }
   h2 { font-size: 15px; margin: 0 0 12px; color: #333; font-weight: 600; }
+  h3 { font-size: 16px; margin: 0 0 10px; color: #333; font-weight: 600; }
   .two-col { display: flex; gap: 16px; }
   .two-col > .col { flex: 1 1 50%; min-width: 0; }
   .two-col > .col.right {
@@ -58,6 +60,17 @@
   }
   input[type="number"]::-webkit-outer-spin-button,
   input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="text"], input[type="password"] {
+    padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px;
+    font-size: 14px; width: 100%;
+  }
+  textarea {
+    width: 100%; min-height: 120px; padding: 8px 10px;
+    border: 1px solid #ddd; border-radius: 8px; font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    line-height: 1.5; resize: vertical;
+  }
+  textarea:focus { outline: none; border-color: #3498db; }
   input:focus { outline: none; border-color: #3498db; }
   .buy { color: #e74c3c; font-weight: 600; }
   .sell { color: #27ae60; font-weight: 600; }
@@ -84,6 +97,7 @@
   .btn-sec { background: #eef1f4; color: #333; }
   .btn-confirm { background: #27ae60; color: #fff; }
   .btn-danger { background: #fff; color: #e74c3c; border: 1px solid #e74c3c; }
+  .btn-compact { padding: 7px 12px; font-size: 12px; margin: 0; }
   .log-item {
     font-size: 12px; padding: 5px 0; border-bottom: 1px solid #f5f5f5;
     color: #777; line-height: 1.4;
@@ -105,175 +119,303 @@
     display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 4px;
     background: #e8f5e9; color: #2e7d32; margin-left: 4px;
   }
+
+  /* ---------- 顶部导航 ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 8px;
+    margin: -12px -12px 12px; padding: 10px 12px;
+    background: rgba(240,242,245,0.94);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    border-bottom: 1px solid rgba(0,0,0,0.04);
+  }
+  .topbar-title { flex: 1; min-width: 0; font-size: 17px; font-weight: 700; }
+  .nav-title {
+    flex: 1; min-width: 0; font-size: 14px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .nav-btn {
+    flex: 0 0 auto; width: 34px; height: 34px; padding: 0; margin: 0;
+    border-radius: 9px; background: #fff; color: #333;
+    border: 1px solid #e2e6ea; font-size: 16px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .pager { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+  .page-indicator {
+    min-width: 34px; text-align: center; font-size: 12px; color: #777;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- 总页 ---------- */
+  .home-hint { margin: 2px 2px 12px; }
+  .home-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 560px) {
+    .home-grid { grid-template-columns: 1fr; }
+  }
+  .dash-card {
+    background: #fff; border-radius: 10px; padding: 14px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06); cursor: pointer;
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
+  }
+  .dash-card:active { transform: scale(0.99); }
+  .dash-card-name {
+    font-size: 14px; font-weight: 600; color: #333;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .dash-card-mv { font-size: 21px; font-weight: 700; margin: 8px 0 6px; }
+  .dash-card-sub {
+    display: flex; justify-content: space-between; gap: 8px;
+    font-size: 11px; color: #999;
+  }
+  .dash-card-actions {
+    display: flex; gap: 8px; margin-top: 12px;
+    border-top: 1px solid #f4f4f4; padding-top: 10px;
+  }
+  .dash-card-actions button {
+    margin: 0; padding: 5px 10px; font-size: 11px; font-weight: 500;
+    background: #f2f4f7; color: #555; border-radius: 6px;
+  }
+  .dash-card-actions button.danger-text { color: #e74c3c; background: #fff5f5; }
+
+  /* ---------- 模态框 ---------- */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,0.35);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal {
+    width: 100%; max-width: 360px; background: #fff; border-radius: 12px;
+    padding: 18px; box-shadow: 0 10px 34px rgba(0,0,0,0.22);
+  }
+  .field { display: block; margin: 12px 0; }
+  .field > span { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+  .field input[type="number"] { width: 100%; padding: 8px 10px; font-size: 14px; }
+  .modal-actions {
+    display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;
+  }
+  .modal-actions button { margin: 0; }
 </style>
 </head>
 <body>
 
-<!-- 概览 + 溢价成本：左右各半 -->
-<div class="card">
-  <div class="two-col">
-    <!-- 左：组合概览 -->
-    <div class="col">
-      <div class="col-title">组合概览</div>
-      <div class="row">
-        <span class="label">策略市值（净值口径）</span>
-        <span class="big mono" id="totalMV">¥0</span>
-      </div>
-      <div class="row">
-        <span class="label">溢价成本（冻结）</span>
-        <span class="mono" id="premiumCostDisplay" style="color:#e67e22">¥0</span>
-      </div>
-      <div class="row">
-        <span class="label">实际总成本（建仓口径）</span>
-        <span class="mono" id="actualCost">—</span>
-      </div>
-      <div class="row">
-        <span class="label">历史最高策略市值</span>
-        <span class="mono" id="hwm">¥0</span>
-      </div>
-      <div class="row">
-        <span class="label">当前回撤（策略口径）</span>
-        <span class="mono" id="drawdown" style="font-weight:600">0.00%</span>
-      </div>
-      <div class="row">
-        <span class="label">备用金剩余</span>
-        <span class="mono" id="reserveLeft">¥200,000</span>
-      </div>
-      <div class="row">
-        <span class="label">纳指净值状态</span>
-        <span class="mono" id="navStatus" style="font-weight:600">—</span>
-      </div>
-      <div id="reserveSignal"></div>
+<!-- ==================== 总页 ==================== -->
+<div id="homeView">
+  <div class="topbar">
+    <div class="topbar-title">我的看板</div>
+    <button class="btn-primary btn-compact" onclick="promptNewDashboard()">＋ 新建看板</button>
+  </div>
+  <div class="muted home-hint">每个看板使用同一套五资产均衡模板，持仓、备用金与日志彼此独立。</div>
+  <div id="homeGrid" class="home-grid"></div>
+</div>
+
+<!-- ==================== 看板页 ==================== -->
+<div id="dashView" class="hidden">
+  <div class="topbar">
+    <button class="nav-btn" title="返回总页" onclick="goHome()">←</button>
+    <div class="nav-title" id="dashTitle">看板</div>
+    <div class="pager" id="pager">
+      <button class="nav-btn" title="上一个看板" onclick="stepDashboard(-1)">‹</button>
+      <span class="page-indicator" id="pageIndicator">1/1</span>
+      <button class="nav-btn" title="下一个看板" onclick="stepDashboard(1)">›</button>
     </div>
+    <button class="nav-btn" title="看板设置" onclick="openSettings()">⚙</button>
+  </div>
 
-    <!-- 右：溢价成本冻结 -->
-    <div class="col right">
-      <div class="col-title">溢价成本（冻结科目）</div>
-      <div class="muted" style="margin-bottom:6px;">
-        溢价成本 = 纳指份额 ×（实际成交价 − 建仓日净值）。记录后冻结，不参与权重、回撤、备用金信号。
+  <!-- 概览 + 溢价成本：左右各半 -->
+  <div class="card">
+    <div class="two-col">
+      <!-- 左：组合概览 -->
+      <div class="col">
+        <div class="col-title">组合概览</div>
+        <div class="row">
+          <span class="label">策略市值（净值口径）</span>
+          <span class="big mono" id="totalMV">¥0</span>
+        </div>
+        <div class="row" id="premiumCostRow">
+          <span class="label">溢价成本（冻结）</span>
+          <span class="mono" id="premiumCostDisplay" style="color:#e67e22">¥0</span>
+        </div>
+        <div class="row">
+          <span class="label">实际总成本（建仓口径）</span>
+          <span class="mono" id="actualCost">—</span>
+        </div>
+        <div class="row">
+          <span class="label">历史最高策略市值</span>
+          <span class="mono" id="hwm">¥0</span>
+        </div>
+        <div class="row">
+          <span class="label">当前回撤（策略口径）</span>
+          <span class="mono" id="drawdown" style="font-weight:600">0.00%</span>
+        </div>
+        <div class="row">
+          <span class="label">备用金剩余</span>
+          <span class="mono" id="reserveLeft">¥200,000</span>
+        </div>
+        <div class="row">
+          <span class="label">纳指净值状态</span>
+          <span class="mono" id="navStatus" style="font-weight:600">—</span>
+        </div>
+        <div id="reserveSignal"></div>
       </div>
-      <div class="premium-input-row">
-        <span class="label">纳指建仓份额</span>
-        <input type="number" id="premShares" step="1" inputmode="numeric" placeholder="0">
+
+      <!-- 右：溢价成本冻结 -->
+      <div class="col right" id="premiumCol">
+        <div class="col-title">溢价成本（冻结科目）</div>
+        <div class="muted" style="margin-bottom:6px;">
+          溢价成本 = 纳指份额 ×（实际成交价 − 建仓日净值）。记录后冻结，不参与权重、回撤、备用金信号。
+        </div>
+        <div class="premium-input-row">
+          <span class="label">纳指建仓份额</span>
+          <input type="number" id="premShares" step="1" inputmode="numeric" placeholder="0">
+        </div>
+        <div class="premium-input-row">
+          <span class="label">实际成交价</span>
+          <input type="number" id="premPrice" step="0.001" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="premium-input-row">
+          <span class="label">建仓日净值</span>
+          <input type="number" id="premNav" step="0.001" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="row" style="border-bottom:none;">
+          <span class="label">计算溢价成本</span>
+          <span class="mono" id="premCalc" style="font-weight:600;color:#e67e22">¥0</span>
+        </div>
+        <div style="margin-top:6px;">
+          <button class="btn-sec" onclick="recordPremium()">确认记录并冻结</button>
+          <button class="btn-sec" onclick="resetPremium()">清零</button>
+        </div>
+        <div id="premiumNote" class="muted" style="margin-top:6px;"></div>
       </div>
-      <div class="premium-input-row">
-        <span class="label">实际成交价</span>
-        <input type="number" id="premPrice" step="0.001" inputmode="decimal" placeholder="0">
-      </div>
-      <div class="premium-input-row">
-        <span class="label">建仓日净值</span>
-        <input type="number" id="premNav" step="0.001" inputmode="decimal" placeholder="0">
-      </div>
-      <div class="row" style="border-bottom:none;">
-        <span class="label">计算溢价成本</span>
-        <span class="mono" id="premCalc" style="font-weight:600;color:#e67e22">¥0</span>
-      </div>
-      <div style="margin-top:6px;">
-        <button class="btn-sec" onclick="recordPremium()">确认记录并冻结</button>
-        <button class="btn-sec" onclick="resetPremium()">清零</button>
-      </div>
-      <div id="premiumNote" class="muted" style="margin-top:6px;"></div>
     </div>
   </div>
-</div>
 
-<!-- 资产明细 -->
-<div class="card">
-  <h2>资产明细</h2>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>资产</th><th>份额</th><th>价格/净值</th><th>市值</th>
-          <th>当前</th><th>目标</th><th>偏离</th><th>信号</th>
-        </tr>
-      </thead>
-      <tbody id="assetRows"></tbody>
-    </table>
+  <!-- 行情获取 -->
+  <div class="card" id="quoteCard">
+    <h2>行情获取</h2>
+    <div class="muted" style="margin-bottom:10px;">
+      点击「获取行情」通过 Cloudflare Worker 拉取五只 ETF 最新价并自动填入；纳指现价会填入「收盘确认」，
+      再手动输入溢价率反推净值。Worker 不可用时可使用「手动粘贴」。
+    </div>
+    <button class="btn-primary" id="fetchQuoteBtn" onclick="fetchQuotesFromWorker()">获取行情</button>
+    <button class="btn-sec" onclick="openQuoteImport()">手动粘贴</button>
+    <button class="btn-sec" onclick="openQuoteSettings()">Worker 设置</button>
+    <div id="quoteConfigStatus" class="muted" style="margin-top:6px;"></div>
+    <div id="quoteNote" class="muted" style="margin-top:6px;"></div>
   </div>
-  <div class="muted" style="margin-top:10px;">
-    纳指请填<b>每日官方净值</b>（非场内价格）。盘中可用估算值，收盘后请在下方“收盘确认”录入真实溢价率，覆盖为确认净值。
-  </div>
-</div>
 
-<!-- 收盘确认：纳指真实净值 -->
-<div class="card">
-  <h2>收盘确认（纳指真实净值）</h2>
-  <div class="muted" style="margin-bottom:10px;">
-    填入今日收盘价和今日真实溢价率，反推真实净值 = 收盘价 ÷ (1 + 溢价率)。确认后会覆盖纳指价格字段，并重算全表。当天最后一条日志会标记“已确认”。
+  <!-- 资产明细 -->
+  <div class="card">
+    <h2>资产明细</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>资产</th><th>份额</th><th>价格/净值</th><th>市值</th>
+            <th>当前</th><th>目标</th><th>偏离</th><th>信号</th>
+          </tr>
+        </thead>
+        <tbody id="assetRows"></tbody>
+      </table>
+    </div>
+    <div class="muted" style="margin-top:10px;">
+      纳指请填<b>每日官方净值</b>（非场内价格）。盘中可用估算值，收盘后请在下方“收盘确认”录入真实溢价率，覆盖为确认净值。
+    </div>
   </div>
-  <div class="premium-input-row">
-    <span class="label">今日收盘价</span>
-    <input type="number" id="closePrice" step="0.001" inputmode="decimal" placeholder="如 1.630">
-  </div>
-  <div class="premium-input-row">
-    <span class="label">今日真实溢价率（%）</span>
-    <input type="number" id="realPremium" step="0.1" inputmode="decimal" placeholder="如 15.5">
-  </div>
-  <div class="row" style="border-bottom:none;">
-    <span class="label">反推真实净值</span>
-    <span class="mono" id="impliedNav" style="font-weight:600;color:#27ae60">—</span>
-  </div>
-  <div style="margin-top:6px;">
-    <button class="btn-confirm" onclick="confirmNav()">确认今日净值</button>
-  </div>
-  <div id="confirmNote" class="muted" style="margin-top:6px;"></div>
-</div>
 
-<!-- 纳指溢价闸门（当前） -->
-<div class="card">
-  <h2>纳指溢价闸门（当前）</h2>
-  <div class="row">
-    <span class="label">当前溢价率（%）</span>
-    <input type="number" id="premium" step="0.1" placeholder="如 15.5" inputmode="decimal">
+  <!-- 收盘确认：纳指真实净值 -->
+  <div class="card" id="navConfirmCard">
+    <h2>收盘确认（纳指真实净值）</h2>
+    <div class="muted" style="margin-bottom:10px;">
+      填入今日收盘价和今日真实溢价率，反推真实净值 = 收盘价 ÷ (1 + 溢价率)。输入溢价率后会自动反推并填入净值；
+      点「确认今日净值」标记为已确认并重算全表。
+    </div>
+    <div class="premium-input-row">
+      <span class="label">今日收盘价</span>
+      <input type="number" id="closePrice" step="0.001" inputmode="decimal" placeholder="如 1.630">
+    </div>
+    <div class="premium-input-row">
+      <span class="label">今日真实溢价率（%）</span>
+      <input type="number" id="realPremium" step="0.1" inputmode="decimal" placeholder="如 15.5">
+    </div>
+    <div class="row" style="border-bottom:none;">
+      <span class="label">反推真实净值</span>
+      <span class="mono" id="impliedNav" style="font-weight:600;color:#27ae60">—</span>
+    </div>
+    <div style="margin-top:6px;">
+      <button class="btn-confirm" onclick="confirmNav()">确认今日净值</button>
+    </div>
+    <div id="confirmNote" class="muted" style="margin-top:6px;"></div>
   </div>
-  <div id="premiumSignal" class="muted">填入溢价率后判断是否允许场内买入</div>
-</div>
 
-<!-- 操作 -->
-<div class="card">
-  <h2>操作</h2>
-  <button class="btn-primary" onclick="run()">运行计算</button>
-  <button class="btn-sec" onclick="exportBackup()">导出备份</button>
-  <button class="btn-sec" onclick="document.getElementById('importFile').click()">导入备份</button>
-  <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(event)">
-  <button class="btn-sec" onclick="resetHWM()">重置历史最高</button>
-  <button class="btn-danger" onclick="clearAll()">清空数据</button>
-  <div class="muted" style="margin-top:8px;">
-    新增资金（含备用金投入）后，回撤计算会被稀释。如希望回撤不受资金进出影响，请在投入后点“重置历史最高”。
+  <!-- 纳指溢价闸门（当前） -->
+  <div class="card" id="premiumGateCard">
+    <h2>纳指溢价闸门（当前）</h2>
+    <div class="row">
+      <span class="label">当前溢价率（%）</span>
+      <input type="number" id="premium" step="0.1" placeholder="如 15.5" inputmode="decimal">
+    </div>
+    <div id="premiumSignal" class="muted">填入溢价率后判断是否允许场内买入</div>
   </div>
-</div>
 
-<!-- 备用金 -->
-<div class="card">
-  <h2>备用金</h2>
-  <div class="row">
-    <span class="label">备用金总额</span>
-    <span class="mono">¥200,000</span>
+  <!-- 操作 -->
+  <div class="card">
+    <h2>操作</h2>
+    <button class="btn-primary" onclick="run()">运行计算</button>
+    <button class="btn-sec" onclick="exportBackup()">导出备份</button>
+    <button class="btn-sec" onclick="document.getElementById('importFile').click()">导入备份</button>
+    <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(event)">
+    <button class="btn-sec" onclick="resetHWM()">重置历史最高</button>
+    <button class="btn-danger" onclick="clearAll()">清空当前看板</button>
+    <div class="muted" style="margin-top:8px;">
+      新增资金（含备用金投入）后，回撤计算会被稀释。如希望回撤不受资金进出影响，请在投入后点“重置历史最高”。
+    </div>
   </div>
-  <div class="row">
-    <span class="label">已投入</span>
-    <input type="number" id="reserveDeployed" step="1000" placeholder="0" class="small-input" inputmode="numeric">
-  </div>
-  <div class="muted" style="margin-top:8px;">
-    档位：回撤5%投50%（10万）｜8%投30%（6万）｜12%投20%（4万）。执行后请在上方填入累计已投入金额。
-  </div>
-</div>
 
-<!-- 日志 -->
-<div class="card">
-  <h2>操作日志</h2>
-  <div class="muted" style="margin-bottom:8px;">
-    0:00–9:29 的日志自动忽略；当天日志全部保留；历史每天只保留最后一条。
+  <!-- 备用金 -->
+  <div class="card">
+    <h2>备用金</h2>
+    <div class="row">
+      <span class="label">备用金总额</span>
+      <span class="mono" id="reserveTotalDisplay">¥200,000</span>
+    </div>
+    <div class="row">
+      <span class="label">已投入</span>
+      <input type="number" id="reserveDeployed" step="1000" placeholder="0" class="small-input" inputmode="numeric">
+    </div>
+    <div class="muted" style="margin-top:8px;">
+      档位：回撤5%投50%（10万）｜8%投30%（6万）｜12%投20%（4万）。执行后请在上方填入累计已投入金额。
+    </div>
   </div>
-  <div id="logs"></div>
+
+  <!-- 日志 -->
+  <div class="card">
+    <h2>操作日志</h2>
+    <div class="muted" style="margin-bottom:8px;">
+      0:00–9:29 的日志自动忽略；当天日志全部保留；历史每天只保留最后一条。
+    </div>
+    <div id="logs"></div>
+  </div>
 </div>
 
 <div class="footer">数据仅存本机浏览器 · 请定期导出备份</div>
 
+<!-- 模态框 -->
+<div id="modalOverlay" class="modal-overlay hidden" onclick="if (event.target === this) closeModal()">
+  <div class="modal" id="modalBox"></div>
+</div>
+
 <script>
-// ================= 配置 =================
-const CONFIG = {
+// =====================================================================
+// 数据模型
+//   localStorage: gupianDash_v5 = { schema, activeId, dashboards: [...] }
+//   每个看板 = 五资产模板 + 独立的持仓/备用金/溢价/日志
+//   路由: #/home（总页） | #/d/<看板id>
+// =====================================================================
+
+const TEMPLATE = {
   assets: [
     { id: 'dividend', name: '红利低波', code: '563020', target: 0.225, threshold: 5 },
     { id: 'gold',     name: '黄金',     code: '518880', target: 0.225, threshold: 5 },
@@ -286,39 +428,25 @@ const CONFIG = {
     { dd: 5,  ratio: 0.5, label: '回撤5%档' },
     { dd: 8,  ratio: 0.3, label: '回撤8%档' },
     { dd: 12, ratio: 0.2, label: '回撤12%档' }
-  ],
-  storageKey: 'fiveAssetDash_v4'
+  ]
 };
 
-// ================= 状态 =================
-function defaultState() {
-  return {
-    assets: CONFIG.assets.map(c => ({ ...c, shares: 0, price: 0 })),
-    highWaterMark: 0,
-    reserveDeployed: 0,
-    premium: null,
-    premiumCost: 0,
-    premiumDetail: null,
-    navConfirmedDate: null,   // 纳指净值确认日期
-    navConfirmedValue: null,  // 确认后的净值
-    logs: [],
-    lastRun: 0
-  };
+const STORAGE_KEY = 'gupianDash_v5';
+const LEGACY_KEY = 'fiveAssetDash_v4';
+const SCHEMA = 5;
+const QUOTE_CONFIG_KEY = 'gupianQuoteConfig_v1';
+
+// -------------------- 工具 --------------------
+function genId() {
+  return 'd_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
-let state = (() => {
-  try {
-    const raw = localStorage.getItem(CONFIG.storageKey);
-    return raw ? JSON.parse(raw) : defaultState();
-  } catch { return defaultState(); }
-})();
-
-function save() {
-  try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(state)); }
-  catch (e) { console.warn('保存失败', e); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 }
 
-// ================= 本地日期 =================
 function getLocalDateStr(d = new Date()) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -326,8 +454,211 @@ function getLocalDateStr(d = new Date()) {
   return `${y}-${m}-${day}`;
 }
 
-// ================= 日志 =================
+function fmtDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '—';
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function fmt(n) {
+  if (n === null || n === undefined || isNaN(n)) return '—';
+  return '¥' + Math.round(n).toLocaleString('zh-CN');
+}
+function pct(n) { return (n * 100).toFixed(1) + '%'; }
+function pp(n) { return (n >= 0 ? '+' : '') + n.toFixed(1) + 'pp'; }
+function nav4(n) { return (n === null || n === undefined || isNaN(n)) ? '—' : n.toFixed(4); }
+
+// -------------------- 看板构造与规范化 --------------------
+function newDashboard(name) {
+  const now = new Date().toISOString();
+  return {
+    id: genId(),
+    name: (typeof name === 'string' && name.trim()) ? name.trim() : '五资产组合',
+    createdAt: now,
+    updatedAt: now,
+    assets: TEMPLATE.assets.map(a => ({ ...a, shares: 0, price: 0 })),
+    highWaterMark: 0,
+    reserveDeployed: 0,
+    reserveTotal: TEMPLATE.reserveTotal,
+    tranches: TEMPLATE.tranches.map(t => ({ ...t })),
+    premium: null,
+    premiumCost: 0,
+    premiumDetail: null,
+    navConfirmedDate: null,
+    navConfirmedValue: null,
+    logs: [],
+    lastRun: 0
+  };
+}
+
+function sanitizeAssets(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const seen = new Set();
+  const out = [];
+  list.forEach(a => {
+    if (!a || typeof a !== 'object') return;
+    let id = (typeof a.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(a.id)) ? a.id : genId();
+    while (seen.has(id)) id = genId();
+    seen.add(id);
+    out.push({
+      id,
+      name: String(a.name || a.id || '资产'),
+      code: String(a.code || ''),
+      target: isNaN(Number(a.target)) ? 0 : Number(a.target),
+      threshold: isNaN(Number(a.threshold)) ? 5 : Number(a.threshold),
+      shares: Number(a.shares) || 0,
+      price: Number(a.price) || 0
+    });
+  });
+  return out.length ? out : null;
+}
+
+function sanitizeTranches(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = list
+    .filter(t => t && typeof t === 'object')
+    .map(t => ({ dd: Number(t.dd) || 0, ratio: Number(t.ratio) || 0, label: String(t.label || '') }));
+  return out.length ? out : null;
+}
+
+function sanitizePremiumDetail(detail) {
+  if (!detail || typeof detail !== 'object') return null;
+  return {
+    shares: Number(detail.shares) || 0,
+    price: Number(detail.price) || 0,
+    nav: Number(detail.nav) || 0,
+    cost: Number(detail.cost) || 0
+  };
+}
+
+function normalizeLogs(logs) {
+  if (!Array.isArray(logs)) return [];
+  return logs.map(l => {
+    if (typeof l === 'string') return { date: '1970-01-01', time: l, msg: l };
+    if (!l || typeof l !== 'object' || !l.date) return null;
+    return { date: String(l.date), time: String(l.time || ''), msg: String(l.msg || '') };
+  }).filter(Boolean);
+}
+
+function normalizeDash(raw) {
+  const base = newDashboard();
+  if (!raw || typeof raw !== 'object') return base;
+
+  return {
+    id: (typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(raw.id)) ? raw.id : base.id,
+    name: (typeof raw.name === 'string' && raw.name.trim()) ? raw.name.trim() : base.name,
+    createdAt: raw.createdAt || base.createdAt,
+    updatedAt: raw.updatedAt || base.updatedAt,
+    assets: sanitizeAssets(raw.assets) || base.assets,
+    highWaterMark: Number(raw.highWaterMark) || 0,
+    reserveDeployed: Number(raw.reserveDeployed) || 0,
+    reserveTotal: Number(raw.reserveTotal) > 0 ? Number(raw.reserveTotal) : TEMPLATE.reserveTotal,
+    tranches: sanitizeTranches(raw.tranches) || base.tranches,
+    premium: (raw.premium === null || raw.premium === undefined || isNaN(Number(raw.premium))) ? null : Number(raw.premium),
+    premiumCost: Number(raw.premiumCost) || 0,
+    premiumDetail: sanitizePremiumDetail(raw.premiumDetail),
+    navConfirmedDate: raw.navConfirmedDate || null,
+    navConfirmedValue: (raw.navConfirmedValue === null || raw.navConfirmedValue === undefined || isNaN(Number(raw.navConfirmedValue)))
+      ? null : Number(raw.navConfirmedValue),
+    logs: normalizeLogs(raw.logs),
+    lastRun: Number(raw.lastRun) || 0
+  };
+}
+
+function dashFromLegacy(old, name) {
+  const d = newDashboard(name);
+  if (!old || typeof old !== 'object') return d;
+
+  const assets = sanitizeAssets(old.assets);
+  if (assets) d.assets = assets;
+
+  d.highWaterMark = Number(old.highWaterMark) || 0;
+  d.reserveDeployed = Number(old.reserveDeployed) || 0;
+  d.premium = (old.premium === null || old.premium === undefined || isNaN(Number(old.premium))) ? null : Number(old.premium);
+  d.premiumCost = Number(old.premiumCost) || 0;
+  d.premiumDetail = sanitizePremiumDetail(old.premiumDetail);
+  d.navConfirmedDate = old.navConfirmedDate || null;
+  d.navConfirmedValue = (old.navConfirmedValue === null || old.navConfirmedValue === undefined || isNaN(Number(old.navConfirmedValue)))
+    ? null : Number(old.navConfirmedValue);
+  d.logs = normalizeLogs(old.logs);
+  d.lastRun = Number(old.lastRun) || 0;
+  return d;
+}
+
+function dedupeIds(dashboards) {
+  const seen = new Set();
+  dashboards.forEach(d => {
+    if (seen.has(d.id)) d.id = genId();
+    seen.add(d.id);
+  });
+  return dashboards;
+}
+
+function loadStore() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.dashboards) && parsed.dashboards.length) {
+        const dashboards = dedupeIds(parsed.dashboards.map(normalizeDash));
+        const activeId = dashboards.some(d => d.id === parsed.activeId) ? parsed.activeId : dashboards[0].id;
+        return { schema: SCHEMA, activeId, dashboards };
+      }
+    }
+  } catch (e) {
+    console.warn('读取本地数据失败', e);
+  }
+
+  // 旧版单看板数据迁移（保留旧键作备份）
+  try {
+    const raw4 = localStorage.getItem(LEGACY_KEY);
+    if (raw4) {
+      const old = JSON.parse(raw4);
+      if (old && Array.isArray(old.assets)) {
+        const d = dashFromLegacy(old, '五资产组合');
+        return { schema: SCHEMA, activeId: d.id, dashboards: [d] };
+      }
+    }
+  } catch (e) {
+    console.warn('迁移旧数据失败', e);
+  }
+
+  const d = newDashboard('五资产组合');
+  return { schema: SCHEMA, activeId: d.id, dashboards: [d] };
+}
+
+// -------------------- 全局状态 --------------------
+let store = loadStore();
+let state = store.dashboards.find(d => d.id === store.activeId) || store.dashboards[0];
+let currentView = 'home';
+
+const homeView = document.getElementById('homeView');
+const dashView = document.getElementById('dashView');
+
+function persist() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch (e) {
+    console.warn('保存失败', e);
+  }
+}
+
+function save() {
+  if (!state) return;
+  state.updatedAt = new Date().toISOString();
+  store.activeId = state.id;
+  persist();
+}
+
+function hasNasdaq() {
+  return !!state && state.assets.some(a => a.id === 'nasdaq');
+}
+
+// -------------------- 日志 --------------------
 function log(msg) {
+  if (!state) return;
   const now = new Date();
   const h = now.getHours();
   const m = now.getMinutes();
@@ -349,20 +680,279 @@ function log(msg) {
   state.logs = cleaned.slice(0, 500);
 }
 
-// ================= 渲染 =================
-function fmt(n) {
-  if (n === null || n === undefined || isNaN(n)) return '—';
-  return '¥' + Math.round(n).toLocaleString('zh-CN');
+// =====================================================================
+// 视图与路由
+// =====================================================================
+function showHome() {
+  if (currentView === 'dash' && state) {
+    commitInputs();
+    save();
+  }
+  currentView = 'home';
+  dashView.classList.add('hidden');
+  homeView.classList.remove('hidden');
+  renderHome();
+  window.scrollTo(0, 0);
 }
-function pct(n) { return (n * 100).toFixed(1) + '%'; }
-function pp(n) { return (n >= 0 ? '+' : '') + n.toFixed(1) + 'pp'; }
-function nav4(n) { return (n === null || n === undefined || isNaN(n)) ? '—' : n.toFixed(4); }
 
+function openDashboard(id) {
+  const dash = store.dashboards.find(d => d.id === id);
+  if (!dash) return false;
+
+  if (currentView === 'dash' && state && state.id !== id) {
+    commitInputs();
+    save();
+  }
+
+  state = dash;
+  store.activeId = dash.id;
+  currentView = 'dash';
+
+  homeView.classList.add('hidden');
+  dashView.classList.remove('hidden');
+
+  updateDashNav();
+  renderInputs();
+  renderLogs();
+  renderPremium();
+  run({ silent: true });
+  persist();
+  window.scrollTo(0, 0);
+  return true;
+}
+
+function route() {
+  const m = (location.hash || '').match(/^#\/d\/([A-Za-z0-9_-]+)/);
+  if (m) {
+    if (openDashboard(m[1])) return;
+    if (location.hash !== '#/home') location.hash = '#/home';
+    else showHome();
+    return;
+  }
+  showHome();
+}
+
+function goHome() {
+  if (location.hash === '#/home') { showHome(); return; }
+  location.hash = '#/home';
+}
+
+function enterDashboard(id) {
+  const target = '#/d/' + id;
+  if (location.hash === target) openDashboard(id);
+  else location.hash = target;
+}
+
+function stepDashboard(delta) {
+  const idx = store.dashboards.findIndex(d => d.id === state.id);
+  if (idx < 0 || store.dashboards.length < 2) return;
+  const n = store.dashboards.length;
+  const next = (idx + delta + n) % n;
+  location.hash = '#/d/' + store.dashboards[next].id;
+}
+
+function updateDashNav() {
+  document.getElementById('dashTitle').textContent = state.name;
+  const idx = store.dashboards.findIndex(d => d.id === state.id);
+  const n = store.dashboards.length;
+  document.getElementById('pageIndicator').textContent = `${idx + 1}/${n}`;
+  document.getElementById('pager').classList.toggle('hidden', n <= 1);
+}
+
+// =====================================================================
+// 总页：看板卡片与看板管理
+// =====================================================================
+function dashStats(d) {
+  const mv = d.assets.reduce((s, a) => s + (Number(a.shares) || 0) * (Number(a.price) || 0), 0);
+  const dd = d.highWaterMark > 0 ? (mv / d.highWaterMark - 1) * 100 : 0;
+  return { mv, dd };
+}
+
+function renderHome() {
+  const grid = document.getElementById('homeGrid');
+  if (!store.dashboards.length) { grid.innerHTML = ''; return; }
+
+  grid.innerHTML = store.dashboards.map(d => {
+    const { mv, dd } = dashStats(d);
+    const ddColor = dd <= -5 ? '#e74c3c' : dd < 0 ? '#f39c12' : '#27ae60';
+    return `
+      <div class="dash-card" onclick="enterDashboard('${d.id}')">
+        <div class="dash-card-name">${esc(d.name)}</div>
+        <div class="dash-card-mv mono">${fmt(mv)}</div>
+        <div class="dash-card-sub">
+          <span style="color:${ddColor}">回撤 ${dd.toFixed(2)}%</span>
+          <span>更新于 ${fmtDateTime(d.updatedAt)}</span>
+        </div>
+        <div class="dash-card-actions">
+          <button onclick="event.stopPropagation(); renameDashboard('${d.id}')">改名</button>
+          <button onclick="event.stopPropagation(); copyDashboard('${d.id}')">复制</button>
+          <button class="danger-text" onclick="event.stopPropagation(); deleteDashboard('${d.id}')">删除</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function promptNewDashboard() {
+  const n = store.dashboards.length + 1;
+  openModal(`
+    <h3>新建看板</h3>
+    <div class="muted" style="margin-bottom:4px;">使用固定「五资产均衡」模板，创建后模板不可更换。</div>
+    <label class="field">
+      <span>看板名称</span>
+      <input type="text" id="newDashName" maxlength="30" value="五资产组合 ${n}">
+    </label>
+    <div class="modal-actions">
+      <button class="btn-sec" onclick="closeModal()">取消</button>
+      <button class="btn-primary" onclick="confirmNewDashboard()">创建</button>
+    </div>
+  `);
+  const input = document.getElementById('newDashName');
+  if (input) { input.focus(); input.select(); }
+}
+
+function confirmNewDashboard() {
+  const el = document.getElementById('newDashName');
+  const name = (el && el.value.trim()) || `五资产组合 ${store.dashboards.length + 1}`;
+  const d = newDashboard(name);
+  store.dashboards.push(d);
+  persist();
+  closeModal();
+  enterDashboard(d.id);
+}
+
+function renameDashboard(id) {
+  const d = store.dashboards.find(x => x.id === id);
+  if (!d) return;
+  openModal(`
+    <h3>重命名看板</h3>
+    <label class="field">
+      <span>看板名称</span>
+      <input type="text" id="renameDashInput" maxlength="30" value="${esc(d.name)}">
+    </label>
+    <div class="modal-actions">
+      <button class="btn-sec" onclick="closeModal()">取消</button>
+      <button class="btn-primary" onclick="confirmRenameDashboard('${d.id}')">保存</button>
+    </div>
+  `);
+  const input = document.getElementById('renameDashInput');
+  if (input) { input.focus(); input.select(); }
+}
+
+function confirmRenameDashboard(id) {
+  const d = store.dashboards.find(x => x.id === id);
+  if (!d) return;
+  const el = document.getElementById('renameDashInput');
+  const name = el ? el.value.trim() : '';
+  if (!name) { alert('看板名称不能为空'); return; }
+  d.name = name;
+  d.updatedAt = new Date().toISOString();
+  if (state && state.id === id) {
+    state.name = name;
+    state.updatedAt = d.updatedAt;
+  }
+  persist();
+  closeModal();
+  renderHome();
+  if (currentView === 'dash' && state && state.id === id) updateDashNav();
+}
+
+function copyDashboard(id) {
+  const src = store.dashboards.find(x => x.id === id);
+  if (!src) return;
+  const clone = JSON.parse(JSON.stringify(src));
+  clone.id = genId();
+  clone.name = src.name + ' 副本';
+  clone.createdAt = clone.updatedAt = new Date().toISOString();
+  clone.logs = [];
+  clone.lastRun = 0;
+  const idx = store.dashboards.findIndex(x => x.id === id);
+  store.dashboards.splice(idx + 1, 0, clone);
+  persist();
+  renderHome();
+}
+
+function deleteDashboard(id) {
+  if (store.dashboards.length <= 1) { alert('至少保留一个看板'); return; }
+  const d = store.dashboards.find(x => x.id === id);
+  if (!d) return;
+  if (!confirm(`删除看板「${d.name}」？此操作不可恢复，建议先导出备份。`)) return;
+
+  const idx = store.dashboards.findIndex(x => x.id === id);
+  store.dashboards.splice(idx, 1);
+
+  if ((state && state.id === id) || store.activeId === id) {
+    const next = store.dashboards[Math.min(idx, store.dashboards.length - 1)];
+    state = next;
+    store.activeId = next.id;
+  }
+  persist();
+  renderHome();
+  if (currentView === 'dash' && (!state || !store.dashboards.some(x => x.id === state.id))) {
+    goHome();
+  }
+}
+
+// -------------------- 模态框 --------------------
+function openModal(html) {
+  document.getElementById('modalBox').innerHTML = html;
+  document.getElementById('modalOverlay').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.add('hidden');
+  document.getElementById('modalBox').innerHTML = '';
+}
+
+function openSettings() {
+  if (!state) return;
+  openModal(`
+    <h3>看板设置</h3>
+    <label class="field">
+      <span>看板名称</span>
+      <input type="text" id="setName" maxlength="30" value="${esc(state.name)}">
+    </label>
+    <label class="field">
+      <span>备用金总额（元）</span>
+      <input type="number" id="setReserve" step="1000" inputmode="numeric" value="${state.reserveTotal}">
+    </label>
+    <div class="muted">五资产模板创建后锁定，不支持修改资产与目标权重。</div>
+    <div class="modal-actions">
+      <button class="btn-sec" onclick="closeModal()">取消</button>
+      <button class="btn-primary" onclick="confirmSettings()">保存</button>
+    </div>
+  `);
+}
+
+function confirmSettings() {
+  if (!state) return;
+  const nameEl = document.getElementById('setName');
+  const resEl = document.getElementById('setReserve');
+  const name = nameEl ? nameEl.value.trim() : state.name;
+  if (!name) { alert('看板名称不能为空'); return; }
+  const reserve = parseFloat(resEl ? resEl.value : state.reserveTotal);
+  if (isNaN(reserve) || reserve < 0) { alert('备用金总额需为非负数字'); return; }
+
+  state.name = name;
+  state.reserveTotal = reserve;
+  save();
+  closeModal();
+  updateDashNav();
+  renderInputs();
+  run({ silent: true });
+  renderHome();
+}
+
+// =====================================================================
+// 看板渲染
+// =====================================================================
 function renderInputs() {
+  if (!state) return;
+
   const tbody = document.getElementById('assetRows');
   tbody.innerHTML = state.assets.map(a => `
     <tr>
-      <td>${a.name}<br><span class="muted">${a.code}</span></td>
+      <td>${esc(a.name)}<br><span class="muted">${esc(a.code)}</span></td>
       <td><input type="number" id="sh-${a.id}" value="${a.shares || ''}" step="1" inputmode="numeric" placeholder="0"></td>
       <td><input type="number" id="pr-${a.id}" value="${a.price || ''}" step="0.001" inputmode="decimal" placeholder="0"></td>
       <td class="mono" id="mv-${a.id}">—</td>
@@ -373,26 +963,47 @@ function renderInputs() {
     </tr>
   `).join('');
 
-  document.getElementById('reserveLeft').textContent = fmt(CONFIG.reserveTotal - state.reserveDeployed);
+  document.getElementById('reserveLeft').textContent = fmt(state.reserveTotal - state.reserveDeployed);
+  document.getElementById('reserveTotalDisplay').textContent = fmt(state.reserveTotal);
   document.getElementById('reserveDeployed').value = state.reserveDeployed || '';
   document.getElementById('hwm').textContent = fmt(state.highWaterMark);
-  if (state.premium !== null) document.getElementById('premium').value = state.premium;
 
+  document.getElementById('premium').value = (state.premium === null || state.premium === undefined) ? '' : state.premium;
+
+  const detail = state.premiumDetail;
   document.getElementById('premiumCostDisplay').textContent = fmt(state.premiumCost);
-  if (state.premiumDetail) {
-    document.getElementById('premShares').value = state.premiumDetail.shares;
-    document.getElementById('premPrice').value = state.premiumDetail.price;
-    document.getElementById('premNav').value = state.premiumDetail.nav;
-    document.getElementById('premCalc').textContent = fmt(state.premiumDetail.cost);
-    document.getElementById('premiumNote').textContent =
-      `已冻结：${state.premiumDetail.shares} 份 × (${state.premiumDetail.price} − ${state.premiumDetail.nav}) = ${fmt(state.premiumDetail.cost)}`;
-  }
+  document.getElementById('premShares').value = detail ? detail.shares : '';
+  document.getElementById('premPrice').value = detail ? detail.price : '';
+  document.getElementById('premNav').value = detail ? detail.nav : '';
+  document.getElementById('premCalc').textContent = fmt(detail ? detail.cost : 0);
+  document.getElementById('premiumNote').textContent = detail
+    ? `已冻结：${detail.shares} 份 × (${detail.price} − ${detail.nav}) = ${fmt(detail.cost)}`
+    : '';
+
+  // 收盘确认输入为临时数据，切换看板时清空
+  document.getElementById('closePrice').value = '';
+  document.getElementById('realPremium').value = '';
+  document.getElementById('impliedNav').textContent = '—';
+  document.getElementById('confirmNote').textContent = state.navConfirmedDate
+    ? `上次确认：${state.navConfirmedDate} · 净值 ${nav4(state.navConfirmedValue)}`
+    : '';
+
+  const qn = document.getElementById('quoteNote');
+  if (qn) { qn.textContent = ''; qn.style.color = ''; }
+  updateQuoteConfigStatus();
+
+  const showNasdaq = hasNasdaq();
+  ['navConfirmCard', 'premiumGateCard', 'premiumCol', 'premiumCostRow'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !showNasdaq);
+  });
 
   renderNavStatus();
 }
 
 function renderNavStatus() {
   const el = document.getElementById('navStatus');
+  if (!el || !state) return;
   const today = getLocalDateStr();
   if (state.navConfirmedDate === today) {
     el.innerHTML = `<span class="badge-confirmed">已确认 ${today}</span> ${nav4(state.navConfirmedValue)}`;
@@ -408,6 +1019,7 @@ function renderNavStatus() {
 
 function renderLogs() {
   const el = document.getElementById('logs');
+  if (!el || !state) return;
   if (!state.logs.length) {
     el.innerHTML = '<div class="muted">暂无记录</div>';
     return;
@@ -424,7 +1036,7 @@ function renderLogs() {
     html += `<div style="margin:10px 0 4px;font-weight:600;color:${isToday ? '#3498db' : '#aaa'};font-size:12px;">
       ${isToday ? '今天' : date} ${isToday ? `（${items.length} 条）` : '（每日保留最后一条）'}</div>`;
     items.forEach(l => {
-      html += `<div class="log-item">${l.time.slice(-8)} — ${l.msg}</div>`;
+      html += `<div class="log-item">${esc(String(l.time || '').slice(-8))} — ${esc(l.msg)}</div>`;
     });
   });
 
@@ -433,8 +1045,9 @@ function renderLogs() {
 
 function renderPremium() {
   const el = document.getElementById('premiumSignal');
+  if (!el || !state) return;
   const p = state.premium;
-  if (p === null || isNaN(p)) {
+  if (p === null || p === undefined || isNaN(p)) {
     el.className = 'muted';
     el.textContent = '填入溢价率后判断是否允许场内买入';
     return;
@@ -451,11 +1064,9 @@ function renderPremium() {
   }
 }
 
-// ================= 溢价成本记录 =================
-document.getElementById('premShares').addEventListener('input', updatePremCalc);
-document.getElementById('premPrice').addEventListener('input', updatePremCalc);
-document.getElementById('premNav').addEventListener('input', updatePremCalc);
-
+// =====================================================================
+// 溢价成本记录
+// =====================================================================
 function updatePremCalc() {
   const s = parseFloat(document.getElementById('premShares').value) || 0;
   const p = parseFloat(document.getElementById('premPrice').value) || 0;
@@ -476,21 +1087,20 @@ function recordPremium() {
   state.premiumCost = cost;
   state.premiumDetail = { shares: s, price: p, nav: n, cost };
   log(`冻结溢价成本：${s} 份 × (${p} − ${n}) = ${fmt(cost)}`);
-  save(); renderInputs(); renderLogs(); run();
+  save(); renderInputs(); renderLogs(); run({ silent: true });
 }
 
 function resetPremium() {
-  if (!confirm('清零溢价成本？仅影响冻结科目，不影响策略市值。')) return;
+  if (!confirm('清零当前看板的溢价成本？仅影响冻结科目，不影响策略市值。')) return;
   state.premiumCost = 0;
   state.premiumDetail = null;
   log('清零溢价成本');
-  save(); renderInputs(); renderLogs(); run();
+  save(); renderInputs(); renderLogs(); run({ silent: true });
 }
 
-// ================= 收盘确认：纳指真实净值 =================
-document.getElementById('closePrice').addEventListener('input', updateImpliedNav);
-document.getElementById('realPremium').addEventListener('input', updateImpliedNav);
-
+// =====================================================================
+// 收盘确认：纳指真实净值
+// =====================================================================
 function updateImpliedNav() {
   const p = parseFloat(document.getElementById('closePrice').value) || 0;
   const r = parseFloat(document.getElementById('realPremium').value);
@@ -512,13 +1122,9 @@ function confirmNav() {
   const nav = p / (1 + r / 100);
 
   const nasdaq = state.assets.find(a => a.id === 'nasdaq');
-  if (!nasdaq) return;
+  if (!nasdaq) { alert('当前看板没有纳指资产'); return; }
 
-  // 回写纳指净值为确认值
   nasdaq.price = parseFloat(nav.toFixed(4));
-  const input = document.getElementById('pr-nasdaq');
-  if (input) input.value = nasdaq.price;
-
   state.navConfirmedDate = getLocalDateStr();
   state.navConfirmedValue = nasdaq.price;
 
@@ -526,14 +1132,435 @@ function confirmNav() {
   save();
   renderInputs();
   renderLogs();
-  run();
+  run({ silent: true });
 }
 
-// ================= 核心计算 =================
-function run() {
+// 收盘价 + 溢价率 自动反推净值（失焦时写入，确认按钮负责标记“已确认”）
+function applyImpliedNav() {
+  const pEl = document.getElementById('closePrice');
+  const rEl = document.getElementById('realPremium');
+  if (!pEl || !rEl || !state) return null;
+
+  const p = parseFloat(pEl.value) || 0;
+  const r = parseFloat(rEl.value);
+  if (p <= 0 || isNaN(r) || r <= -100) return null;
+
+  const nav = parseFloat((p / (1 + r / 100)).toFixed(4));
+  const nasdaq = state.assets.find(a => a.id === 'nasdaq');
+  if (!nasdaq) return null;
+  if (Math.abs((Number(nasdaq.price) || 0) - nav) < 1e-9) return nav;
+
+  nasdaq.price = nav;
+  const input = document.getElementById('pr-nasdaq');
+  if (input) input.value = nav;
+
+  run({ silent: true });
+  save();
+
+  const note = document.getElementById('confirmNote');
+  if (note) note.textContent = `已按现价 ${p} 与溢价率 ${r}% 填入净值 ${nav4(nav)}（尚未确认）`;
+  return nav;
+}
+
+// =====================================================================
+// 行情 Worker：配置与获取
+// =====================================================================
+function withMarketPrefix(code) {
+  const c = String(code || '').replace(/\D/g, '');
+  if (!c) return '';
+  if (/^[56]/.test(c)) return 'sh' + c;
+  if (/^[0123]/.test(c)) return 'sz' + c;
+  return 'sh' + c;
+}
+
+function loadQuoteConfig() {
+  try {
+    const raw = localStorage.getItem(QUOTE_CONFIG_KEY);
+    const c = raw ? JSON.parse(raw) : {};
+    return {
+      workerUrl: (typeof c.workerUrl === 'string') ? c.workerUrl.trim().replace(/\/+$/, '') : '',
+      proxyKey: (typeof c.proxyKey === 'string') ? c.proxyKey.trim() : ''
+    };
+  } catch (e) {
+    return { workerUrl: '', proxyKey: '' };
+  }
+}
+
+function saveQuoteConfig(cfg) {
+  try { localStorage.setItem(QUOTE_CONFIG_KEY, JSON.stringify(cfg)); }
+  catch (e) { console.warn('保存 Worker 配置失败', e); }
+}
+
+function quoteConfigHost(cfg) {
+  if (!cfg.workerUrl) return '';
+  try { return new URL(cfg.workerUrl).host; }
+  catch (e) { return cfg.workerUrl; }
+}
+
+function updateQuoteConfigStatus() {
+  const el = document.getElementById('quoteConfigStatus');
+  if (!el) return;
+  const cfg = loadQuoteConfig();
+  if (cfg.workerUrl && cfg.proxyKey) {
+    el.textContent = `Worker：${quoteConfigHost(cfg)}`;
+    el.style.color = '#2e7d32';
+  } else {
+    el.textContent = 'Worker：未配置（点击「Worker 设置」）';
+    el.style.color = '#999';
+  }
+}
+
+function setQuoteSettingsNote(text, isError) {
+  const el = document.getElementById('quoteSettingsNote');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.color = isError ? '#e74c3c' : '#999';
+}
+
+function openQuoteSettings() {
+  const cfg = loadQuoteConfig();
+  openModal(`
+    <h3>行情 Worker 设置</h3>
+    <div class="muted">地址与暗号仅保存在本机浏览器，不写入代码仓库。</div>
+    <label class="field">
+      <span>Worker 地址</span>
+      <input type="text" id="qwUrl" placeholder="https://xxx.workers.dev" value="${esc(cfg.workerUrl)}" autocomplete="off">
+    </label>
+    <label class="field">
+      <span>X-Proxy-Key</span>
+      <input type="password" id="qwKey" placeholder="Worker 环境变量 PROXY_KEY" value="${esc(cfg.proxyKey)}" autocomplete="off">
+    </label>
+    <div id="quoteSettingsNote" class="muted"></div>
+    <div class="modal-actions">
+      <button class="btn-sec" onclick="closeModal()">取消</button>
+      <button class="btn-primary" onclick="saveQuoteSettings()">保存</button>
+    </div>
+  `);
+}
+
+function saveQuoteSettings() {
+  const urlEl = document.getElementById('qwUrl');
+  const keyEl = document.getElementById('qwKey');
+  if (!urlEl || !keyEl) return;
+
+  let url = urlEl.value.trim();
+  const key = keyEl.value.trim();
+
+  if (!url && !key) {
+    saveQuoteConfig({ workerUrl: '', proxyKey: '' });
+    closeModal();
+    updateQuoteConfigStatus();
+    setQuoteNote('已清空 Worker 配置。');
+    return;
+  }
+  if (!url || !key) {
+    setQuoteSettingsNote('请同时填写 Worker 地址和暗号。', true);
+    return;
+  }
+
+  let parsed;
+  try { parsed = new URL(url); }
+  catch (e) { setQuoteSettingsNote('Worker 地址格式不正确。', true); return; }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    setQuoteSettingsNote('Worker 地址需以 http:// 或 https:// 开头。', true);
+    return;
+  }
+
+  url = parsed.href.replace(/\/+$/, '');
+  saveQuoteConfig({ workerUrl: url, proxyKey: key });
+  closeModal();
+  updateQuoteConfigStatus();
+  setQuoteNote('Worker 配置已保存，可点击「获取行情」。');
+}
+
+// ashareapi 返回每只标的最近 30 天日线，按 symbol 取日期最新的一条
+function quotesFromAshare(data, requestedCodes) {
+  const rows = (data && Array.isArray(data.data)) ? data.data : [];
+  const fallback = requestedCodes.length === 1 ? requestedCodes[0] : '';
+  const latest = new Map();
+
+  rows.forEach(row => {
+    if (!row || typeof row !== 'object') return;
+    const symbol = String(row.symbol || fallback).trim().toLowerCase();
+    const price = Number(row.last);
+    const date = String(row.date || '');
+    if (!symbol || !isFinite(price) || price <= 0) return;
+
+    const prev = latest.get(symbol);
+    if (!prev || date > prev.date) latest.set(symbol, { date, price });
+  });
+
+  return Array.from(latest.entries()).map(([code, value]) => ({
+    code,
+    name: code,
+    price: value.price
+  }));
+}
+
+let quoteFetchBusy = false;
+let lastQuoteFetchAt = 0;
+const QUOTE_COOLDOWN_MS = 60000;
+
+async function fetchQuotesFromWorker() {
+  if (quoteFetchBusy) return;
+
+  const cfg = loadQuoteConfig();
+  if (!cfg.workerUrl || !cfg.proxyKey) {
+    setQuoteNote('请先配置 Worker 地址和暗号。', true);
+    openQuoteSettings();
+    setQuoteSettingsNote('请填写 Worker 地址与 X-Proxy-Key。');
+    return;
+  }
+
+  const wait = QUOTE_COOLDOWN_MS - (Date.now() - lastQuoteFetchAt);
+  if (lastQuoteFetchAt && wait > 0) {
+    setQuoteNote(`请求过于频繁，请约 ${Math.ceil(wait / 1000)} 秒后再试。`, true);
+    return;
+  }
+
+  const requestedCodes = state.assets.map(a => withMarketPrefix(a.code)).filter(Boolean);
+  if (!requestedCodes.length) {
+    setQuoteNote('当前看板没有可查询的资产代码。', true);
+    return;
+  }
+  if (requestedCodes.length > 5) {
+    setQuoteNote('行情接口单次最多查询 5 只。', true);
+    return;
+  }
+
+  quoteFetchBusy = true;
+  const btn = document.getElementById('fetchQuoteBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '获取中…'; }
+  setQuoteNote('正在通过 Worker 获取行情…');
+
+  try {
+    const url = `${cfg.workerUrl}/v1/quote?code=${encodeURIComponent(requestedCodes.join(','))}`;
+
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'GET',
+        headers: { 'X-Proxy-Key': cfg.proxyKey },
+        cache: 'no-store'
+      });
+    } catch (e) {
+      throw new Error('网络或 CORS 失败：请确认看板域名已在 Worker 的 ALLOWED_ORIGINS 中');
+    }
+
+    if (res.status !== 403) lastQuoteFetchAt = Date.now();
+    if (res.status === 403) throw new Error('暗号错误（403），请检查 X-Proxy-Key');
+    if (res.status === 429) throw new Error('请求过于频繁（429），请约 60 秒后再试');
+    if (!res.ok) throw new Error(`Worker 返回 HTTP ${res.status}`);
+
+    let data;
+    try { data = await res.json(); }
+    catch (e) { throw new Error('Worker 返回的不是有效 JSON'); }
+    if (data && data.error) throw new Error(String(data.error));
+
+    const quotes = quotesFromAshare(data, requestedCodes);
+    if (!quotes.length) throw new Error('行情接口未返回可用价格');
+
+    const result = applyQuoteList(quotes, 'Worker 获取行情');
+    const parts = [`Worker 获取成功：已填入 ${result.filled.length} 个价格`];
+    if (result.nasdaqPrice !== null) parts.push(`纳指现价 ${result.nasdaqPrice} 已填入收盘价，请输入溢价率`);
+    if (result.missing.length) parts.push(`未匹配：${result.missing.join('、')}`);
+    setQuoteNote(parts.join('；'));
+  } catch (e) {
+    setQuoteNote('获取失败：' + e.message, true);
+  } finally {
+    quoteFetchBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = '获取行情'; }
+  }
+}
+
+// =====================================================================
+// 行情导入：手动粘贴 JSON，按代码自动填价（Worker 不可用时兜底）
+// =====================================================================
+function quoteDigits(code) {
+  return String(code || '').trim().toLowerCase().replace(/^(sh|sz|bj)/, '').replace(/\D/g, '');
+}
+
+function parseQuoteJSON(text) {
+  let raw = String(text || '');
+  if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
+  raw = raw.trim();
+  if (!raw) throw new Error('内容为空');
+
+  try {
+    const data = JSON.parse(raw);
+    if (Array.isArray(data)) return data;
+  } catch (e) { /* 继续尝试截取数组 */ }
+
+  const start = raw.indexOf('[');
+  const end = raw.lastIndexOf(']');
+  if (start >= 0 && end > start) {
+    try {
+      const data = JSON.parse(raw.slice(start, end + 1));
+      if (Array.isArray(data)) return data;
+    } catch (e) { /* 统一报错 */ }
+  }
+  throw new Error('未找到有效的 JSON 数组');
+}
+
+function setQuoteNote(text, isError) {
+  const el = document.getElementById('quoteNote');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.color = isError ? '#e74c3c' : '#999';
+}
+
+function setQuoteModalNote(text, isError) {
+  const el = document.getElementById('quoteModalNote');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.color = isError ? '#e74c3c' : '#999';
+}
+
+function applyQuoteList(list, sourceLabel) {
+  const byCode = new Map();
+  list.forEach(q => {
+    if (!q || typeof q !== 'object') return;
+    const code = quoteDigits(q.code);
+    const price = Number(q.price);
+    if (code && isFinite(price) && price > 0) byCode.set(code, price);
+  });
+  if (!byCode.size) throw new Error('行情中没有可用价格');
+
+  const filled = [];
+  const missing = [];
+  let nasdaqPrice = null;
+
   state.assets.forEach(a => {
-    a.shares = parseFloat(document.getElementById(`sh-${a.id}`).value) || 0;
-    a.price  = parseFloat(document.getElementById(`pr-${a.id}`).value) || 0;
+    const price = byCode.get(quoteDigits(a.code));
+    if (price === undefined) { missing.push(a.name); return; }
+
+    if (a.id === 'nasdaq') {
+      nasdaqPrice = price;
+    } else {
+      a.price = price;
+      const el = document.getElementById(`pr-${a.id}`);
+      if (el) el.value = price;
+      filled.push(a.name);
+    }
+  });
+
+  if (nasdaqPrice !== null) {
+    const cp = document.getElementById('closePrice');
+    if (cp) cp.value = nasdaqPrice;
+    updateImpliedNav();
+    const note = document.getElementById('confirmNote');
+    if (note) note.textContent = `纳指现价 ${nasdaqPrice} 已填入，请输入今日真实溢价率（输入完成后自动反推净值）。`;
+    setTimeout(() => {
+      const card = document.getElementById('navConfirmCard');
+      if (card && typeof card.scrollIntoView === 'function') {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      const rp = document.getElementById('realPremium');
+      if (rp) rp.focus({ preventScroll: true });
+    }, 80);
+  } else {
+    missing.push('纳指');
+  }
+
+  run({ silent: true });
+  log(`${sourceLabel || '导入行情'}：已填入 ${filled.length} 个价格${nasdaqPrice !== null ? `，纳指现价 ${nasdaqPrice}` : ''}`);
+  save();
+  renderLogs();
+
+  return { filled, missing, nasdaqPrice };
+}
+
+function openQuoteImport() {
+  openModal(`
+    <h3>粘贴行情</h3>
+    <div class="muted">粘贴行情脚本复制的 JSON。其余资产价格自动填入；纳指现价会填入「收盘确认」。</div>
+    <label class="field">
+      <span>行情 JSON</span>
+      <textarea id="quoteText" placeholder='[{"code":"sh563020","name":"红利低波ETF","price":1.222}]'></textarea>
+    </label>
+    <div id="quoteModalNote" class="muted"></div>
+    <div class="modal-actions">
+      <button class="btn-sec" onclick="readClipboardToQuote()">读取剪贴板</button>
+      <button class="btn-sec" onclick="closeModal()">取消</button>
+      <button class="btn-primary" onclick="confirmQuoteImport()">解析并填入</button>
+    </div>
+  `);
+  readClipboardToQuote();
+}
+
+async function readClipboardToQuote() {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      setQuoteModalNote('当前浏览器不支持自动读取剪贴板，请长按输入框粘贴。');
+      return;
+    }
+    const text = await navigator.clipboard.readText();
+    const ta = document.getElementById('quoteText');
+    if (!ta) return; // 弹窗已关闭
+    if (text && text.trim()) {
+      ta.value = text;
+      setQuoteModalNote('已读取剪贴板，点「解析并填入」。');
+    } else {
+      setQuoteModalNote('剪贴板为空，请长按输入框手动粘贴。');
+    }
+  } catch (e) {
+    if (document.getElementById('quoteText')) {
+      setQuoteModalNote('无法自动读取剪贴板，请长按输入框粘贴。');
+    }
+  }
+}
+
+function confirmQuoteImport() {
+  const ta = document.getElementById('quoteText');
+  if (!ta) return;
+
+  let list;
+  try {
+    list = parseQuoteJSON(ta.value);
+  } catch (e) {
+    setQuoteModalNote('解析失败：' + e.message, true);
+    return;
+  }
+
+  let result;
+  try {
+    result = applyQuoteList(list);
+  } catch (e) {
+    setQuoteModalNote('填入失败：' + e.message, true);
+    return;
+  }
+
+  closeModal();
+
+  const parts = [`已填入 ${result.filled.length} 个价格`];
+  if (result.nasdaqPrice !== null) parts.push(`纳指现价 ${result.nasdaqPrice} 已填入收盘价，请输入溢价率`);
+  if (result.missing.length) parts.push(`未匹配：${result.missing.join('、')}`);
+  setQuoteNote(parts.join('；'));
+}
+
+// =====================================================================
+// 核心计算
+// =====================================================================
+function commitInputs() {
+  if (!state) return;
+  state.assets.forEach(a => {
+    const sEl = document.getElementById(`sh-${a.id}`);
+    const pEl = document.getElementById(`pr-${a.id}`);
+    if (sEl) a.shares = parseFloat(sEl.value) || 0;
+    if (pEl) a.price = parseFloat(pEl.value) || 0;
+    a.marketValue = a.shares * a.price;
+  });
+}
+
+function run(opts = {}) {
+  if (!state) return;
+
+  state.assets.forEach(a => {
+    const sh = document.getElementById(`sh-${a.id}`);
+    const pr = document.getElementById(`pr-${a.id}`);
+    if (sh) a.shares = parseFloat(sh.value) || 0;
+    if (pr) a.price = parseFloat(pr.value) || 0;
     a.marketValue = a.shares * a.price;
   });
 
@@ -559,14 +1586,18 @@ function run() {
     a.currentWeight = cw;
     a.deviation = dev;
 
-    document.getElementById(`mv-${a.id}`).textContent = fmt(a.marketValue);
-    document.getElementById(`cw-${a.id}`).textContent = pct(cw);
-
+    const mvEl = document.getElementById(`mv-${a.id}`);
+    const cwEl = document.getElementById(`cw-${a.id}`);
     const dvEl = document.getElementById(`dv-${a.id}`);
+    const sgEl = document.getElementById(`sg-${a.id}`);
+    if (!mvEl || !cwEl || !dvEl || !sgEl) return;
+
+    mvEl.textContent = fmt(a.marketValue);
+    cwEl.textContent = pct(cw);
+
     dvEl.textContent = pp(dev);
     dvEl.style.color = Math.abs(dev) > a.threshold ? '#e74c3c' : '#999';
 
-    const sgEl = document.getElementById(`sg-${a.id}`);
     const adjustAmount = Math.abs(a.target - cw) * totalMV;
 
     if (dev > a.threshold) {
@@ -587,12 +1618,12 @@ function run() {
   });
 
   const rsEl = document.getElementById('reserveSignal');
-  const remaining = CONFIG.reserveTotal - state.reserveDeployed;
+  const remaining = state.reserveTotal - state.reserveDeployed;
   let html = '';
   if (drawdown < 0) {
-    for (const t of CONFIG.tranches) {
+    for (const t of state.tranches) {
       if (Math.abs(drawdown) >= t.dd) {
-        const suggest = CONFIG.reserveTotal * t.ratio;
+        const suggest = state.reserveTotal * t.ratio;
         html += `<div class="warn">⚠ ${t.label}已触发：建议投入约 ${fmt(suggest)}（备用金剩余 ${fmt(remaining)}）</div>`;
       }
     }
@@ -602,28 +1633,38 @@ function run() {
 
   renderNavStatus();
 
-  const now = Date.now();
-  if (now - state.lastRun > 60000) {
-    log(`运行：策略市值 ${fmt(totalMV)}，回撤 ${drawdown.toFixed(2)}%，冻结溢价 ${fmt(state.premiumCost)}`);
-    state.lastRun = now;
+  if (!opts.silent) {
+    const now = Date.now();
+    if (now - (state.lastRun || 0) > 60000) {
+      log(`运行：策略市值 ${fmt(totalMV)}，回撤 ${drawdown.toFixed(2)}%，冻结溢价 ${fmt(state.premiumCost)}`);
+      state.lastRun = now;
+    }
   }
 
-  save();
+  persist();
   renderLogs();
 }
 
-// ================= 备份 =================
+// =====================================================================
+// 备份
+// =====================================================================
 function exportBackup() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const payload = {
+    schema: SCHEMA,
+    exportedAt: new Date().toISOString(),
+    activeId: store.activeId,
+    dashboards: store.dashboards
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `dashboard-${getLocalDateStr()}.json`;
+  a.download = `gupian-dashboards-${getLocalDateStr()}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
-  log('导出备份');
+  log('导出备份（全部看板）');
   save();
   renderLogs();
 }
@@ -635,17 +1676,32 @@ function importBackup(e) {
   reader.onload = ev => {
     try {
       const data = JSON.parse(ev.target.result);
-      if (!Array.isArray(data.assets)) throw new Error('文件格式不正确');
-      if (data.logs && data.logs.length && typeof data.logs[0] === 'string') {
-        data.logs = data.logs.map(s => ({ date: '1970-01-01', time: s, msg: s }));
+
+      // v5：多看板备份，整体覆盖
+      if (data && Array.isArray(data.dashboards) && data.dashboards.length) {
+        const name = `导入将覆盖当前全部 ${store.dashboards.length} 个看板，继续？`;
+        if (!confirm(name)) return;
+        const dashboards = dedupeIds(data.dashboards.map(normalizeDash));
+        const activeId = dashboards.some(d => d.id === data.activeId) ? data.activeId : dashboards[0].id;
+        store = { schema: SCHEMA, activeId, dashboards };
+        state = store.dashboards.find(d => d.id === activeId);
+        persist();
+        enterDashboard(activeId);
+        alert(`导入成功：${dashboards.length} 个看板`);
+        return;
       }
-      state = Object.assign(defaultState(), data);
-      save();
-      renderInputs();
-      renderLogs();
-      renderPremium();
-      run();
-      alert('导入成功');
+
+      // v4：旧版单看板，作为新看板追加
+      if (data && Array.isArray(data.assets)) {
+        const d = dashFromLegacy(data, '导入的看板');
+        store.dashboards.push(d);
+        persist();
+        enterDashboard(d.id);
+        alert('导入成功：已作为新看板追加');
+        return;
+      }
+
+      throw new Error('文件格式不正确');
     } catch (err) {
       alert('导入失败：' + err.message);
     }
@@ -655,55 +1711,81 @@ function importBackup(e) {
 }
 
 function resetHWM() {
-  if (!confirm('将历史最高策略市值重置为当前策略市值？')) return;
+  if (!confirm('将当前看板的历史最高策略市值重置为当前策略市值？')) return;
+  commitInputs();
   const totalMV = state.assets.reduce((s, a) => s + a.shares * a.price, 0);
   state.highWaterMark = totalMV;
   log(`重置历史最高策略市值为 ${fmt(totalMV)}`);
   save();
   renderLogs();
-  run();
+  run({ silent: true });
 }
 
 function clearAll() {
-  if (!confirm('清空所有数据？建议先导出备份。此操作不可恢复。')) return;
-  state = defaultState();
+  if (!confirm('清空当前看板的全部数据？建议先导出备份。此操作不可恢复。')) return;
+  const fresh = newDashboard(state.name);
+  fresh.id = state.id;
+  fresh.name = state.name;
+  fresh.createdAt = state.createdAt;
+  fresh.reserveTotal = state.reserveTotal;
+  Object.assign(state, fresh);
   save();
   renderInputs();
   renderLogs();
   renderPremium();
-  document.getElementById('totalMV').textContent = '¥0';
-  document.getElementById('hwm').textContent = '¥0';
-  document.getElementById('drawdown').textContent = '0.00%';
-  document.getElementById('reserveSignal').innerHTML = '';
-  document.getElementById('actualCost').textContent = '—';
-  document.getElementById('premiumCostDisplay').textContent = '¥0';
-  document.getElementById('premiumNote').textContent = '';
-  document.getElementById('closePrice').value = '';
-  document.getElementById('realPremium').value = '';
-  document.getElementById('impliedNav').textContent = '—';
-  document.getElementById('confirmNote').textContent = '';
+  run({ silent: true });
+  updateDashNav();
 }
 
-// ================= 事件 =================
+// =====================================================================
+// 事件绑定
+// =====================================================================
+document.getElementById('premShares').addEventListener('input', updatePremCalc);
+document.getElementById('premPrice').addEventListener('input', updatePremCalc);
+document.getElementById('premNav').addEventListener('input', updatePremCalc);
+document.getElementById('closePrice').addEventListener('input', updateImpliedNav);
+document.getElementById('realPremium').addEventListener('input', updateImpliedNav);
+document.getElementById('closePrice').addEventListener('change', applyImpliedNav);
+document.getElementById('realPremium').addEventListener('change', applyImpliedNav);
+
 document.getElementById('premium').addEventListener('input', function () {
   const v = parseFloat(this.value);
   state.premium = isNaN(v) ? null : v;
   save();
   renderPremium();
+  run({ silent: true }); // 让纳指买入信号随溢价闸门即时更新
 });
 
 document.getElementById('reserveDeployed').addEventListener('input', function () {
   const v = parseFloat(this.value);
   state.reserveDeployed = isNaN(v) ? 0 : Math.max(0, v);
   save();
-  document.getElementById('reserveLeft').textContent = fmt(CONFIG.reserveTotal - state.reserveDeployed);
+  document.getElementById('reserveLeft').textContent = fmt(state.reserveTotal - state.reserveDeployed);
 });
 
-// ================= 初始化 =================
-renderInputs();
-renderLogs();
-renderPremium();
-if (state.highWaterMark > 0) run();
+// 持仓输入：防抖提交（切换看板时另有 commitInputs 兜底）
+let holdingTimer = null;
+document.getElementById('assetRows').addEventListener('input', () => {
+  clearTimeout(holdingTimer);
+  holdingTimer = setTimeout(() => {
+    if (!state) return;
+    commitInputs();
+    save();
+    run({ silent: true });
+  }, 350);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+});
+
+window.addEventListener('hashchange', route);
+
+// =====================================================================
+// 初始化
+// =====================================================================
+route();
+persist();
 </script>
 </body>
 </html>

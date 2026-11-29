@@ -1,0 +1,23 @@
+name = "gupian-quotes"
+main = "worker.js"
+compatibility_date = "2026-11-28"
+
+# 允许的来源：看板域名。多个来源用英文逗号分隔。
+# 本地调试可临时追加 http://localhost:8080，上线前移除。
+[vars]
+ALLOWED_ORIGINS = "https://xin171.github.io"
+
+# 每个 IP 每 60 秒最多 30 次请求。period 只允许 10 或 60。
+# 需要在 Wrangler 部署时才会生效；网页编辑器无法声明该绑定。
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+
+[ratelimits.simple]
+limit = 30
+period = 60
+
+# Secret（不要写进本文件）：
+#   wrangler secret put PROXY_KEY
+# 可选：
+#   wrangler secret put ASHARE_API_KEY
