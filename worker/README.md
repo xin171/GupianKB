@@ -72,4 +72,21 @@ curl -i -H "Origin: https://example.com" -H "X-Proxy-Key: <暗号>" \
 
 - 上游 ashareapi 匿名访问限制约 1 次/分钟，看板一次请求拉取五只，脚本/看板自带 60 秒冷却
 - 若配置了 `ASHARE_API_KEY`，上游限制以你的套餐为准
-- 不要把 `PROXY_KEY`、`ASHARE_API_KEY` 写进 `wrangler.toml` 或提交到 git
+- 不要把 `PROXY_KEY`、`ASHARE_API_KEY`、`SAVE_KEY` 写进 `wrangler.toml` 或提交到 git
+
+## 云端看板快照（D1）
+
+除行情代理外，Worker 还提供按看板保存/恢复快照的接口（同域、同 `PROXY_KEY`）：
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/api/dash/save` | `X-Proxy-Key` + `X-Save-Key` | 保存当前看板快照 |
+| GET | `/api/dash/history?syncCode=<码>&limit=50` | `X-Proxy-Key` | 历史列表 |
+| GET | `/api/dash/history/<snapshotId>` | `X-Proxy-Key` | 单条快照完整数据 |
+| POST | `/api/dash/clear` | `X-Proxy-Key` + `X-Save-Key` | 清空某同步码的全部快照 |
+
+- `syncCode` 为看板「云同步码」，留空时回退到看板 id。
+
+- 保存口令优先取 Secret `SAVE_KEY`，未设置时回退 `PROXY_KEY`。
+- 每个看板保留最近 100 条快照，单条上限 512KB。
+- 完整配置步骤见 [D1-设置指南.md](./D1-设置指南.md)。

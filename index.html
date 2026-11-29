@@ -367,6 +367,8 @@
     <button class="btn-sec" onclick="exportBackup()">导出备份</button>
     <button class="btn-sec" onclick="document.getElementById('importFile').click()">导入备份</button>
     <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(event)">
+    <button class="btn-sec" onclick="openCloudSave()">☁ 保存到云</button>
+    <button class="btn-sec" onclick="openCloudHistory()">☁ 云端历史</button>
     <button class="btn-sec" onclick="resetHWM()">重置历史最高</button>
     <button class="btn-danger" onclick="clearAll()">清空当前看板</button>
     <div class="muted" style="margin-top:8px;">
@@ -476,6 +478,7 @@ function newDashboard(name) {
   return {
     id: genId(),
     name: (typeof name === 'string' && name.trim()) ? name.trim() : '五资产组合',
+    syncCode: '',
     createdAt: now,
     updatedAt: now,
     assets: TEMPLATE.assets.map(a => ({ ...a, shares: 0, price: 0 })),
@@ -549,6 +552,7 @@ function normalizeDash(raw) {
   return {
     id: (typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(raw.id)) ? raw.id : base.id,
     name: (typeof raw.name === 'string' && raw.name.trim()) ? raw.name.trim() : base.name,
+    syncCode: (typeof raw.syncCode === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.syncCode.trim())) ? raw.syncCode.trim() : '',
     createdAt: raw.createdAt || base.createdAt,
     updatedAt: raw.updatedAt || base.updatedAt,
     assets: sanitizeAssets(raw.assets) || base.assets,
@@ -862,6 +866,7 @@ function copyDashboard(id) {
   if (!src) return;
   const clone = JSON.parse(JSON.stringify(src));
   clone.id = genId();
+  clone.syncCode = '';   // 副本不继承同步码，避免两个看板写同一份云端历史
   clone.name = src.name + ' 副本';
   clone.createdAt = clone.updatedAt = new Date().toISOString();
   clone.logs = [];
@@ -916,6 +921,11 @@ function openSettings() {
       <span>备用金总额（元）</span>
       <input type="number" id="setReserve" step="1000" inputmode="numeric" value="${state.reserveTotal}">
     </label>
+    <label class="field">
+      <span>云同步码（可选）</span>
+      <input type="text" id="setSyncCode" maxlength="64" value="${esc(state.syncCode || '')}" placeholder="留空则用看板 id" autocomplete="off">
+    </label>
+    <div class="muted">多台设备填同一个云同步码，即可共享同一份云端历史。仅允许字母、数字、下划线、短横线。</div>
     <div class="muted">五资产模板创建后锁定，不支持修改资产与目标权重。</div>
     <div class="modal-actions">
       <button class="btn-sec" onclick="closeModal()">取消</button>
@@ -933,8 +943,16 @@ function confirmSettings() {
   const reserve = parseFloat(resEl ? resEl.value : state.reserveTotal);
   if (isNaN(reserve) || reserve < 0) { alert('备用金总额需为非负数字'); return; }
 
+  const syncEl = document.getElementById('setSyncCode');
+  const syncCode = syncEl ? syncEl.value.trim() : (state.syncCode || '');
+  if (syncCode && !/^[A-Za-z0-9_-]{1,64}$/.test(syncCode)) {
+    alert('云同步码只能包含字母、数字、下划线、短横线，长度 1-64');
+    return;
+  }
+
   state.name = name;
   state.reserveTotal = reserve;
+  state.syncCode = syncCode;
   save();
   closeModal();
   updateDashNav();
@@ -1708,6 +1726,272 @@ function importBackup(e) {
   };
   reader.readAsText(file);
   e.target.value = '';
+}
+
+// =====================================================================
+// 云端看板快照（Cloudflare Workers D1，与行情 Worker 同域）
+//   保存/恢复仅作用于「当前看板」，接口见 worker/D1-设置指南.md
+// =====================================================================
+
+// 云端存取使用的 key：优先云同步码，未设置则回退看板 id（兼容旧数据）
+function dashSyncKey(d) {
+  if (!d) return '';
+  const code = typeof d.syncCode === 'string' ? d.syncCode.trim() : '';
+  return /^[A-Za-z0-9_-]{1,64}$/.test(code) ? code : d.id;
+}
+
+function ensureCloudConfig() {
+  const cfg = loadQuoteConfig();
+  if (!cfg.workerUrl || !cfg.proxyKey) {
+    setQuoteNote('请先配置 Worker 地址和暗号。', true);
+    openQuoteSettings();
+    setQuoteSettingsNote('云端保存/恢复需要先在「Worker 设置」填写地址与 X-Proxy-Key。');
+    return null;
+  }
+  return cfg;
+}
+
+async function cloudRequest(path, options) {
+  const cfg = loadQuoteConfig();
+  if (!cfg.workerUrl || !cfg.proxyKey) throw new Error('未配置 Worker 地址或暗号');
+
+  const opts = options || {};
+  const headers = Object.assign({ 'X-Proxy-Key': cfg.proxyKey }, opts.headers || {});
+
+  let res;
+  try {
+    res = await fetch(cfg.workerUrl + path, Object.assign({}, opts, { headers, cache: 'no-store' }));
+  } catch (e) {
+    throw new Error('网络或 CORS 失败：请确认看板域名已在 Worker 的 ALLOWED_ORIGINS 中');
+  }
+
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* 非 JSON 响应 */ }
+
+  if (res.status === 403) throw new Error((data && data.error) || '暗号或口令错误（403）');
+  if (res.status === 429) throw new Error('请求过于频繁（429），请稍后再试');
+  if (!res.ok) throw new Error((data && data.error) || ('Worker 返回 HTTP ' + res.status));
+  if (data && data.error) throw new Error(String(data.error));
+  return data;
+}
+
+function fmtPayloadSize(n) {
+  const v = Number(n) || 0;
+  return v >= 1024 ? (v / 1024).toFixed(1) + ' KB' : v + ' B';
+}
+
+function openCloudSave() {
+  if (!state) return;
+  if (!ensureCloudConfig()) return;
+  openModal(`
+    <h3>保存到云</h3>
+    <div class="muted">将当前看板「${esc(state.name)}」保存为一份云端快照。同步码：<span class="mono">${esc(dashSyncKey(state))}</span>。请输入保存口令。</div>
+    <label class="field">
+      <span>保存口令</span>
+      <input type="password" id="cloudSaveKey" placeholder="SAVE_KEY（未设置则用 PROXY_KEY）" autocomplete="off">
+    </label>
+    <div id="cloudSaveNote" class="muted"></div>
+    <div class="modal-actions">
+      <button class="btn-sec" onclick="closeModal()">取消</button>
+      <button class="btn-primary" id="cloudSaveBtn" onclick="confirmCloudSave()">保存</button>
+    </div>
+  `);
+}
+
+async function confirmCloudSave() {
+  if (!state) return;
+  const keyEl = document.getElementById('cloudSaveKey');
+  const btn = document.getElementById('cloudSaveBtn');
+  const note = document.getElementById('cloudSaveNote');
+  const saveKey = keyEl ? keyEl.value.trim() : '';
+
+  if (!saveKey) {
+    if (note) { note.textContent = '请输入保存口令。'; note.style.color = '#e74c3c'; }
+    return;
+  }
+
+  if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+  if (note) { note.textContent = '正在保存…'; note.style.color = '#999'; }
+
+  try {
+    commitInputs();
+    save();
+    const data = await cloudRequest('/api/dash/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Save-Key': saveKey },
+      body: JSON.stringify({ dashboard: state, syncCode: dashSyncKey(state) })
+    });
+    closeModal();
+    setQuoteNote(`云端保存成功：${state.name}（${fmtDateTime(data.createdAt)}）`);
+    log(`云端保存：${state.name}`);
+    renderLogs();
+  } catch (e) {
+    if (note) { note.textContent = '保存失败：' + e.message; note.style.color = '#e74c3c'; }
+    if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+  }
+}
+
+let cloudHistKey = '';     // 云端历史弹窗当前查看的同步码
+let cloudClearTarget = ''; // 清空弹窗的目标同步码
+
+function isValidSyncKey(s) {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(String(s || '').trim());
+}
+
+// 打开云端历史；prefill 为空时默认当前看板的同步码
+async function openCloudHistory(prefill) {
+  if (!state) return;
+  if (!ensureCloudConfig()) return;
+
+  const key = isValidSyncKey(prefill) ? String(prefill).trim() : dashSyncKey(state);
+  cloudHistKey = key;
+
+  openModal(`
+    <h3>云端历史</h3>
+    <label class="field">
+      <span>同步码</span>
+      <input type="text" id="cloudHistKey" maxlength="64" value="${esc(key)}" placeholder="输入看板的云同步码" autocomplete="off">
+    </label>
+    <div class="modal-actions" style="margin-top:0;">
+      <button class="btn-sec" onclick="loadCloudHistory()">查询</button>
+    </div>
+    <div id="cloudHistBody" class="muted" style="margin-top:8px;">正在加载…</div>
+    <div class="modal-actions">
+      <button class="btn-danger" onclick="openCloudClear()">清空云端历史</button>
+      <button class="btn-sec" onclick="closeModal()">关闭</button>
+    </div>
+  `);
+
+  await loadCloudHistory();
+}
+
+async function loadCloudHistory() {
+  const input = document.getElementById('cloudHistKey');
+  const body = document.getElementById('cloudHistBody');
+  if (!input || !body) return; // 弹窗已关闭
+
+  const key = input.value.trim();
+  if (!isValidSyncKey(key)) {
+    body.className = 'muted';
+    body.innerHTML = '<span style="color:#e74c3c">同步码只能包含字母、数字、下划线、短横线，长度 1-64</span>';
+    return;
+  }
+
+  cloudHistKey = key;
+  body.className = 'muted';
+  body.textContent = '正在加载…';
+
+  try {
+    const data = await cloudRequest('/api/dash/history?syncCode=' + encodeURIComponent(key) + '&limit=50', { method: 'GET' });
+    const input2 = document.getElementById('cloudHistKey');
+    const body2 = document.getElementById('cloudHistBody');
+    if (!input2 || !body2) return; // 弹窗已关闭
+
+    const items = (data && Array.isArray(data.items)) ? data.items : [];
+    const rows = items.map(it => `
+      <div class="row" style="align-items:center;justify-content:space-between;">
+        <span class="mono">${esc(fmtDateTime(it.createdAt))}</span>
+        <span class="muted">${esc(fmtPayloadSize(it.payloadSize))}</span>
+        <button class="btn-sec" onclick="cloudRestore(${Number(it.id)})">恢复</button>
+      </div>`).join('');
+
+    body2.className = '';
+    body2.innerHTML = `
+      <div class="muted">同步码 <span class="mono">${esc(key)}</span> · 共 ${items.length} 条快照；恢复会覆盖当前看板数据。</div>
+      ${items.length ? rows : '<div class="muted">暂无云端快照。</div>'}
+    `;
+  } catch (e) {
+    const body3 = document.getElementById('cloudHistBody');
+    if (body3) {
+      body3.className = 'muted';
+      body3.innerHTML = `<span style="color:#e74c3c">加载失败：${esc(e.message)}</span>`;
+    }
+  }
+}
+
+async function cloudRestore(snapshotId) {
+  if (!state) return;
+  const targetId = state.id;
+  const targetName = state.name;
+  if (!confirm(`将用该云端快照覆盖当前看板「${targetName}」的数据，继续？`)) return;
+
+  try {
+    const data = await cloudRequest('/api/dash/history/' + encodeURIComponent(snapshotId), { method: 'GET' });
+    if (!data || !data.dashboard) throw new Error('快照内容为空');
+
+    const restored = normalizeDash(data.dashboard);
+    restored.id = targetId;               // 保持当前看板 id，避免与其它看板冲突
+    const idx = store.dashboards.findIndex(d => d.id === targetId);
+    if (idx < 0) throw new Error('当前看板不存在');
+    store.dashboards[idx] = restored;
+    state = restored;
+    store.activeId = state.id;
+    persist();
+
+    closeModal();
+    enterDashboard(state.id);
+    setQuoteNote(`已从云端恢复：${fmtDateTime(data.createdAt)}`);
+    log(`云端恢复：${targetName}（${fmtDateTime(data.createdAt)}）`);
+    renderLogs();
+  } catch (e) {
+    alert('恢复失败：' + e.message);
+  }
+}
+
+function openCloudClear() {
+  if (!state) return;
+  if (!ensureCloudConfig()) return;
+  const syncKey = isValidSyncKey(cloudHistKey) ? cloudHistKey.trim() : dashSyncKey(state);
+  cloudClearTarget = syncKey;
+  openModal(`
+    <h3>清空云端历史</h3>
+    <div class="muted">将永久删除同步码 <span class="mono">${esc(syncKey)}</span> 的全部云端快照，不可恢复。请输入保存口令确认。</div>
+    <label class="field">
+      <span>保存口令</span>
+      <input type="password" id="cloudClearKey" placeholder="SAVE_KEY（未设置则用 PROXY_KEY）" autocomplete="off">
+    </label>
+    <div id="cloudClearNote" class="muted"></div>
+    <div class="modal-actions">
+      <button class="btn-sec" onclick="closeModal()">取消</button>
+      <button class="btn-danger" id="cloudClearBtn" onclick="confirmCloudClear()">清空</button>
+    </div>
+  `);
+}
+
+async function confirmCloudClear() {
+  if (!state) return;
+  const keyEl = document.getElementById('cloudClearKey');
+  const btn = document.getElementById('cloudClearBtn');
+  const note = document.getElementById('cloudClearNote');
+  const saveKey = keyEl ? keyEl.value.trim() : '';
+
+  if (!saveKey) {
+    if (note) { note.textContent = '请输入保存口令。'; note.style.color = '#e74c3c'; }
+    return;
+  }
+
+  const syncKey = isValidSyncKey(cloudClearTarget) ? cloudClearTarget.trim() : dashSyncKey(state);
+  if (!confirm(`确认清空同步码「${syncKey}」的全部云端快照？此操作不可恢复。`)) return;
+
+  if (btn) { btn.disabled = true; btn.textContent = '清空中…'; }
+  if (note) { note.textContent = '正在清空…'; note.style.color = '#999'; }
+
+  try {
+    const data = await cloudRequest('/api/dash/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Save-Key': saveKey },
+      body: JSON.stringify({ syncCode: syncKey })
+    });
+    closeModal();
+    const cleared = (data && data.deleted) ? data.deleted : 0;
+    setQuoteNote(`已清空云端历史：${cleared} 条（同步码 ${syncKey}）`);
+    log(`清空云端历史：${syncKey}`);
+    renderLogs();
+    openCloudHistory(syncKey);
+  } catch (e) {
+    if (note) { note.textContent = '清空失败：' + e.message; note.style.color = '#e74c3c'; }
+    if (btn) { btn.disabled = false; btn.textContent = '清空'; }
+  }
 }
 
 function resetHWM() {

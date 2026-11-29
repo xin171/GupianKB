@@ -21,3 +21,17 @@ period = 60
 #   wrangler secret put PROXY_KEY
 # 可选：
 #   wrangler secret put ASHARE_API_KEY
+#   wrangler secret put SAVE_KEY    # 云端保存口令；不设置时回退 PROXY_KEY
+
+# ---- D1：云端看板快照 ----
+# 1) 创建数据库：npx wrangler d1 create gupian-dashboards
+# 2) 把命令返回的 database_id 填到下面
+# 3) 建表：npx wrangler d1 execute gupian-dashboards --remote --file=./schema.sql
+# 详细步骤见 D1-设置指南.md
+#
+# 说明：Cloudflare 生成的绑定名是 gupian_dashboards，但绑定名由这里决定，
+# Worker 代码按 env.DB 访问，因此保持 binding = "DB" 即可。
+[[d1_databases]]
+binding = "DB"
+database_name = "gupian-dashboards"
+database_id = "7bea4b4f-59f2-48d4-be80-acb44fdebf68"

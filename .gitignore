@@ -1,0 +1,5 @@
+pages/dist/
+.pages-deploy/
+.wrangler/
+worker/.wrangler/
+
