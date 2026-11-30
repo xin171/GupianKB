@@ -5,7 +5,7 @@ compatibility_date = "2026-11-28"
 # 允许的来源：看板域名。多个来源用英文逗号分隔。
 # 本地调试可临时追加 http://localhost:8080，上线前移除。
 [vars]
-ALLOWED_ORIGINS = "https://xin171.github.io"
+ALLOWED_ORIGINS = "https://xin171.github.io,https://etf5cn.localhost.cc"
 
 # 每个 IP 每 60 秒最多 30 次请求。period 只允许 10 或 60。
 # 需要在 Wrangler 部署时才会生效；网页编辑器无法声明该绑定。

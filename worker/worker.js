@@ -3,7 +3,7 @@
 // 环境变量 / Secret：
 //   PROXY_KEY        （必填，Secret）与前端 X-Proxy-Key 一致的暗号
 //   SAVE_KEY         （可选，Secret）保存看板快照的口令；未设置时回退 PROXY_KEY
-//   ALLOWED_ORIGINS  （可选，Variable）逗号分隔的白名单，默认 https://xin171.github.io
+//   ALLOWED_ORIGINS  （可选，Variable）逗号分隔的白名单，默认 https://xin171.github.io,https://etf5cn.localhost.cc
 //   ASHARE_API_KEY   （可选，Secret）转发给 api.ashareapi.com 的 X-API-Key
 //
 // 可选绑定：
@@ -19,7 +19,7 @@
 //
 // 请求链：CORS 预检 → Origin 白名单 → 速率限制 → X-Proxy-Key → 路由分发
 
-const DEFAULT_ALLOWED_ORIGINS = ['https://xin171.github.io'];
+const DEFAULT_ALLOWED_ORIGINS = ['https://xin171.github.io', 'https://etf5cn.localhost.cc'];
 const MAX_SAVE_BYTES = 512 * 1024;   // 单条快照上限 512KB
 const MAX_HISTORY_ROWS = 100;        // 每个看板保留的最近快照数
 
